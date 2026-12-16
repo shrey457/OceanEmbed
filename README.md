@@ -1,196 +1,191 @@
-# OceanEmbed 🌊
+# OceanEmbed
 
-**Satellite Embedding-Based Deep Learning Framework for 3D Subsurface Ocean Temperature Reconstruction**
+Deep learning framework for 3D subsurface ocean temperature reconstruction in the North Indian Ocean using daily surface satellite observations.
 
-> Submitted to **Smart India Hackathon (SIH) 2026**
+[![OceanEmbed Dashboard](docs/dashboard.jpg)](https://youtu.be/uDeV9b4mux8)
 
-OceanEmbed reconstructs the full 3-dimensional temperature structure of the North Indian Ocean at 15 depth levels — using only 7 daily surface satellite observations as input. A U-Net CNN with Self-Attention achieves **97.56% accuracy** on unseen test data (Oct–Dec 2023).
+[Watch Demo Video on YouTube](https://youtu.be/uDeV9b4mux8)
 
----
+## Overview
 
-## 🗺️ Problem Domain
+OceanEmbed predicts temperature across 15 depth levels (0 m to 1000 m) on a 0.25-degree spatial grid from 7 daily surface physical variables, augmented with spatial coordinates (CoordConv) and cyclic day-of-year encodings. The model is trained against GLORYS12V1 ocean reanalysis with a chronological 80/20 train/test split across 2023 (365 days).
 
-| Property | Value |
+### Domain & Data Specification
+
+| Parameter | Value |
 |---|---|
-| Region | North Indian Ocean (5°N–30°N, 45°E–105°E) |
-| Spatial Resolution | 0.25° × 0.25° |
-| Temporal Resolution | Daily |
-| Surface Inputs | SST, SSS, SSH, U/V Currents, U/V Winds (7 channels) |
-| Output | Temperature at 15 depths: 0–1000 m |
-| Training Data | GLORYS12V1 Reanalysis, 2023 (365 days) |
-| Train/Test Split | Jan–Sep 2023 (train) · Oct–Dec 2023 (unseen test) |
+| Region | North Indian Ocean (5.0 N - 30.0 N, 45.0 E - 105.0 E) |
+| Spatial Grid | 0.25 deg x 0.25 deg (101 latitudes x 241 longitudes) |
+| Temporal Resolution | Daily (2023-01-01 to 2023-12-31, 365 days) |
+| Train / Test Split | Chronological 80% / 20% (first 292 days train, final 73 days unseen test) |
+| Input Channels (11) | `sst`, `sss`, `ssh`, `u_curr`, `v_curr`, `u_wind`, `v_wind`, normalized `lat`, `lon`, `sin(day)`, `cos(day)` |
+| Output Depths (15) | `0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000` m |
 
----
+### Data Sources
 
-## 📁 Repository Structure
+* **Target Temperature:** Copernicus Marine GLORYS12V1 Global Ocean Physics Reanalysis (`cmems_mod_glo_phy_my_0.083deg_P1D-m`, variable `thetao`)
+* **SST:** OSTIA L4 Reprocessed (`METOFFICE-GLO-SST-L4-REP-OBS-SST`)
+* **SSS:** Copernicus Multi-Observation Global SSS (`cmems_obs-mob_glo_phy-sss_my_multi_P1D-m`)
+* **SSH:** DUACS L4 Multi-Satellite Altimetry (`cmems_obs-sl_glo_phy-ssh_my_allsat-l4-duacs-0.125deg_P1D`)
+* **Surface Currents:** NASA PO.DAAC OSCAR L4 (`OSCAR_L4_OC_FINAL_V2.0`)
+* **Surface Winds:** NASA PO.DAAC CCMP v3.1 (`CCMP_WINDS_10M6HR_L4_V3.1`)
 
-```
+## Repository Structure
+
+```text
 OceanEmbed/
-│
-├── config.yaml                  # Hyperparameters and bounding box config
+├── config.yaml                  # Region bounds, depth levels, model and training config
 ├── requirements.txt             # Python dependencies
-├── .env                         # Copernicus & NASA API credentials (not committed)
-├── .env.example                 # Credential template
-│
-├── data/
-│   ├── raw/                     # Downloaded NetCDF files
-│   └── processed/               # Regridded & normalized tensors (.pt)
-│
-├── models/
-│   └── ocean_embed_cnn.pt       # Saved trained model weights
-│
-├── src/
-│   ├── data/
-│   │   ├── download.py          # Synthetic data generator (quick PoC)
-│   │   ├── download_real.py     # Copernicus & NASA API downloader
-│   │   ├── preprocess.py        # Grid alignment, interpolation, normalization
-│   │   └── dataset.py           # PyTorch Dataset (+ feature engineering)
-│   │
-│   ├── models/
-│   │   └── ocean_embed_cnn.py   # U-Net + Self-Attention architecture
-│   │
-│   ├── training/
-│   │   └── train.py             # Training loop with chronological train/test split
-│   │
-│   ├── evaluation/
-│   │   ├── metrics.py           # RMSE, Bias, Pearson Correlation, Accuracy %
-│   │   └── validate_argo.py     # Independent validation against real ARGO floats
-│   │
-│   └── app/
-│       └── main.py              # FastAPI backend — serves predictions & metrics
-│
-├── frontend/                    # React + Vite interactive dashboard
-│   ├── src/
-│   │   ├── App.tsx              # Main dashboard application
-│   │   └── index.css            # Styling
-│   ├── package.json
-│   └── vite.config.ts           # Proxies /api/* → localhost:8000
-│
+├── env.txt                      # Environment variable template for data APIs
+├── DATA_HANDOFF.md              # Tensor and preprocessing specification
+├── docs/
+│   └── dashboard.jpg            # Interactive dashboard screenshot
 ├── notebooks/
-│   └── demo_inference.py        # Standalone inference visualization script
-│
-├── results/
-│   └── ocean_embed_inference.png # Generated inference comparison plot
-│
-└── PROJECT_EXPLAINED.md         # Complete plain-English system explanation
+│   └── demo_inference.py        # Generates static comparison plot (results/ocean_embed_inference.png)
+└── src/
+    ├── data/
+    │   ├── download.py          # Synthetic data generator for quick pipeline checks
+    │   ├── download_real.py     # Copernicus Marine and NASA Earthdata downloader
+    │   ├── preprocess.py        # Regridding, Z-score normalization, and daily alignment
+    │   └── dataset.py           # PyTorch Dataset with CoordConv and seasonal features
+    ├── models/
+    │   └── ocean_embed_cnn.py   # 4-level U-Net CNN (base_features=32, bilinear upsampling)
+    ├── training/
+    │   └── train.py             # AdamW + MSE training loop with PyTorch AMP
+    ├── evaluation/
+    │   └── metrics.py           # RMSE, Mean Bias, and Pearson correlation
+    └── app/
+        ├── main.py              # FastAPI server for model inference and static assets
+        └── static/              # Web dashboard (index.html, style.css, app.js)
 ```
 
----
+## Model Architecture
 
-## 🚀 Running the Project
+`OceanEmbedCNN` (`src/models/ocean_embed_cnn.py`) is a U-Net convolutional network:
+
+* **Input:** `(Batch, 11, 101, 241)`
+* **Encoder:** `DoubleConv` (32) -> `Down` (64) -> `Down` (128) -> `Down` bottleneck (256) using 3x3 convolutions, BatchNorm, ReLU, and 2x2 MaxPool
+* **Decoder:** Three `Up` blocks (bilinear upsampling with dynamic padding and skip-connection concatenation) -> 1x1 `OutConv`
+* **Output:** `(Batch, 15, 101, 241)` normalized temperature predictions
+
+## Running Locally
 
 ### 1. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
-cd frontend && npm install
 ```
 
-### 2. Download & Preprocess Data
+### 2. Configure Credentials
 
-Register for free accounts at [Copernicus Marine](https://marine.copernicus.eu/) and [NASA Earthdata](https://urs.earthdata.nasa.gov/), then add your credentials to `.env`:
+Register for free accounts at [Copernicus Marine Service](https://marine.copernicus.eu/) and [NASA Earthdata](https://urs.earthdata.nasa.gov/), then create a `.env` file in the project root (see `env.txt`):
+
+```env
+COPERNICUS_MARINE_SERVICE_USERNAME='your_username'
+COPERNICUS_MARINE_SERVICE_PASSWORD='your_password'
+EARTHDATA_USERNAME='your_username'
+EARTHDATA_PASSWORD='your_password'
+```
+
+Wrap passwords in single quotes if they contain special characters such as `#`.
+
+### 3. Download, Preprocess, and Train
 
 ```bash
-cp .env.example .env
-# fill in COPERNICUS_USERNAME, COPERNICUS_PASSWORD, NASA_EARTHDATA_TOKEN
 python src/data/download_real.py
 python src/data/preprocess.py
-```
-
-### 3. Train the Model
-
-```bash
 python src/training/train.py
 ```
 
-Training runs for 50 epochs. The model is saved to `models/ocean_embed_cnn.pt`. Chronological split is enforced — test set is the final 20% of days (Oct–Dec 2023) to prevent data leakage.
+Trained weights are saved to `models/best_ocean_embed_cnn.pth`, and preprocessed NetCDF tensors are saved to `data/processed/`.
 
-### 4. Launch the Interactive Dashboard
-
-Start both servers (in separate terminals or let the IDE manage them):
+To generate a standalone static evaluation figure (`results/ocean_embed_inference.png`):
 
 ```bash
-# Terminal 1 — Backend API
+python notebooks/demo_inference.py
+```
+
+### 4. Launch the Dashboard
+
+Run from the repository root:
+
+```bash
 python -m uvicorn src.app.main:app --host 127.0.0.1 --port 8000
-
-# Terminal 2 — Frontend
-cd frontend && npm run dev
 ```
 
-Open **[http://localhost:5173](http://localhost:5173)** in your browser.
+Open `http://127.0.0.1:8000` in your browser.
 
----
+## Running on Google Colab
 
-## 📊 Dashboard Features
+If you do not have a local CUDA GPU, you can run the full pipeline on a free Google Colab T4 GPU runtime.
 
-The interactive web dashboard provides a complete live demo:
+### 1. Set Runtime & Clone
 
-| Feature | Description |
-|---|---|
-| **Deep Ocean Reconstruction** | Side-by-side maps: GLORYS Ground Truth · AI Prediction · Error Delta |
-| **Surface Satellite Inputs** | All 7 input variable heatmaps (SST, SSS, SSH, U/V currents, U/V winds) |
-| **Date Picker** | Navigate any day in 2023 with a calendar picker |
-| **Depth Selector** | 15 clickable depth buttons (0 m → 1000 m) |
-| **Coordinate Probe** | Click anywhere on the ocean → instant depth profile table at that point |
-| **Map Pin** | White ✕ marker on all maps showing the probed location |
-| **Export CSV** | Download current depth layer data (lat/lon/true/pred/error) |
-| **Export Profile CSV** | Download full 15-depth profile at a probed coordinate |
-| **Export Metrics JSON** | Machine-readable validation report |
-| **Visualization Style** | Toggle between Heatmap and Contour |
+In Google Colab, select **Runtime -> Change runtime type -> T4 GPU**, then run:
 
----
-
-## 🧠 Model Architecture
-
-```
-Input: (Batch, 11, 101, 241)
-  → 7 satellite channels
-  → 2 coordinate channels (lat, lon — CoordConv)
-  → 2 temporal channels (sin/cos of day-of-year)
-
-Encoder:  Conv2d blocks (64 → 128 → 256 channels) + MaxPool
-Bottleneck: Self-Attention (ViT-style) for global spatial context
-Decoder:  ConvTranspose2d blocks (256 → 128 → 64) + skip connections
-Output: (Batch, 15, 101, 241) — temperature at 15 depth levels
+```python
+!git clone https://github.com/shrey457/OceanEmbed.git
+%cd OceanEmbed
+!pip install -q xarray dask netCDF4 h5netcdf copernicusmarine earthaccess python-dotenv fastapi uvicorn pyngrok
 ```
 
----
+### 2. Configure `.env` Securely
 
-## 📈 Validation Results
+```python
+from getpass import getpass
 
-| Metric | Value |
-|---|---|
-| **Accuracy** | **97.56%** |
-| **RMSE** | 0.7329 °C |
-| **Mean Bias** | +0.0204 °C |
-| **Pearson Correlation** | 0.9879 |
+cm_user = input("Copernicus Username: ")
+cm_pass = getpass("Copernicus Password: ")
+ed_user = input("NASA Earthdata Username: ")
+ed_pass = getpass("NASA Earthdata Password: ")
 
-> Evaluated on Oct–Dec 2023 (unseen test set, never seen during training).
+with open(".env", "w") as f:
+    f.write(f"COPERNICUS_MARINE_SERVICE_USERNAME='{cm_user}'\n")
+    f.write(f"COPERNICUS_MARINE_SERVICE_PASSWORD='{cm_pass}'\n")
+    f.write(f"EARTHDATA_USERNAME='{ed_user}'\n")
+    f.write(f"EARTHDATA_PASSWORD='{ed_pass}'\n")
+```
 
----
+### 3. Download, Preprocess, and Train
 
-## 🔬 Independent ARGO Validation
+```python
+!python src/data/download_real.py
+!python src/data/preprocess.py
+!python src/training/train.py
+```
 
-Beyond GLORYS-based metrics, the model is cross-validated against **real ARGO float profiles** (`src/evaluation/validate_argo.py`). ARGO floats are autonomous robotic instruments that physically dive through the ocean and measure temperature — they are completely independent of the GLORYS training data.
+### 4. Serve the Dashboard from Colab
 
----
+Start FastAPI in a detached background process and expose port `8000` using a tunnel such as `pyngrok` (requires a free token from [dashboard.ngrok.com](https://dashboard.ngrok.com)):
 
-## 💡 Why 2023 Data?
+```python
+import subprocess, time, urllib.request
+from getpass import getpass
+from pyngrok import ngrok
 
-We train on 2023 because:
-1. **Quality**: GLORYS "Multi-Year" reanalysis for 2023 is fully validated, cloud-gap-filled, and calibrated — unlike Near Real-Time (NRT) data which has raw sensor noise.
-2. **Overlap**: All 6 satellite missions (SST, SSS, SSH, winds, currents, subsurface) have finalized reprocessed versions for 2023.
-3. **No leakage**: The strict Oct–Dec 2023 test holdout proves generalization to genuinely unseen days.
+log_f = open("uvicorn.log", "w")
+subprocess.Popen(
+    ["uvicorn", "src.app.main:app", "--host", "0.0.0.0", "--port", "8000"],
+    stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True
+)
+time.sleep(10)
+print("Backend status:", urllib.request.urlopen("http://127.0.0.1:8000/api/config").status)
 
----
+ngrok.set_auth_token(getpass("Paste ngrok authtoken: "))
+print("Dashboard URL:", ngrok.connect(8000).public_url)
+```
 
-## 🛠️ Tech Stack
+## Dashboard Capabilities
 
-| Layer | Technology |
-|---|---|
-| ML Framework | PyTorch 2.x |
-| Data I/O | xarray, netCDF4, copernicusmarine |
-| Backend API | FastAPI + Uvicorn |
-| Frontend | React 18 + Vite + TypeScript |
-| Visualization | Plotly.js (react-plotly.js) |
-| Styling | Vanilla CSS + Tailwind CSS |
+* **Temporal Navigation:** Calendar date picker (`DD/MM/YYYY`) and day slider across all 365 days, with automatic `TRAIN SPLIT` / `UNSEEN TEST` indicator.
+* **Depth Selection:** Interactive slider and 15-level selector (`0 m` to `1000 m`) with per-slice dynamic color scaling.
+* **Validation Metrics:** Real-time calculation of Slice Accuracy, 3D Day Accuracy, RMSE, MAE, Mean Bias, Pearson correlation, and mean temperatures over ocean pixels.
+* **Coordinate Probing:** Click any ocean location on the maps to plot the `0 - 1000 m` vertical temperature profile comparing GLORYS ground truth against OceanEmbed predictions.
+* **Data Export:** Download the active day and depth slice (`lat`, `lon`, `true_c`, `pred_c`, `error_c`) as a CSV file.
+
+## Tech Stack
+
+* **ML & Data Processing:** PyTorch, xarray, Dask, netCDF4, NumPy, PyYAML
+* **Data Retrieval:** copernicusmarine, earthaccess, python-dotenv
+* **Backend:** FastAPI, Uvicorn
+* **Frontend:** Vanilla HTML/CSS/JavaScript, Plotly.js
