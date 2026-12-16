@@ -3,71 +3,152 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OceanEmbed | Live 3D Dashboard</title>
+    <title>OceanEmbed | Subsurface Thermal Reconstruction</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
-    <!-- Plotly.js for premium interactive heatmaps -->
     <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
 </head>
 <body>
-    <div class="dashboard">
-        <!-- Sidebar Controls -->
-        <aside class="sidebar glass-panel">
-            <div class="logo">
-                <h1>OceanEmbed</h1>
-                <p>Subsurface Reconstruction</p>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-name">OceanEmbed</span>
+                <span class="brand-sep">/</span>
+                <span class="brand-sub">North Indian Ocean Subsurface Temperature Reconstruction (0.25 deg)</span>
             </div>
-            
-            <div class="control-group">
-                <label for="day-slider">Time: <span id="day-val">Day 1</span></label>
-                <input type="range" id="day-slider" min="0" max="0" value="0" class="slider glow">
-                <button id="load-btn" class="btn primary-btn">Load Data</button>
+            <div class="topbar-meta">
+                <span class="meta-item mono">5.0N - 30.0N, 45.0E - 105.0E</span>
+                <span id="split-badge" class="badge">--</span>
+                <span id="header-date" class="meta-item mono">----/--/--</span>
             </div>
+        </header>
 
-            <div class="control-group">
-                <label for="depth-slider">Dive Depth: <span id="depth-val">0m</span></label>
-                <input type="range" id="depth-slider" min="0" max="14" value="0" class="slider dive-slider" disabled>
-            </div>
+        <div class="workbench">
+            <aside class="control-rail">
+                <section class="panel-section">
+                    <div class="section-header">
+                        <h2>Temporal Selection</h2>
+                        <span id="day-val" class="mono value-tag">Day 1</span>
+                    </div>
+                    <div class="date-readout mono" id="date-display">01/01/2023</div>
+                    <div class="date-picker-row">
+                        <label for="date-text" class="picker-label">Select Date</label>
+                        <div class="date-input-group">
+                            <input type="text" id="date-text" value="01/01/2023" placeholder="DD/MM/YYYY" maxlength="10" class="date-input mono">
+                            <div class="calendar-wrap" id="calendar-btn" title="Pick date from calendar">
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                                    <rect x="2" y="3" width="12" height="11" rx="1.5"/>
+                                    <line x1="2" y1="6.5" x2="14" y2="6.5"/>
+                                    <line x1="5" y1="1.5" x2="5" y2="4"/>
+                                    <line x1="11" y1="1.5" x2="11" y2="4"/>
+                                </svg>
+                                <input type="date" id="date-picker" min="2023-01-01" max="2023-12-31" value="2023-01-01" class="hidden-date-picker" aria-label="Calendar date picker">
+                            </div>
+                        </div>
+                    </div>
+                    <input type="range" id="day-slider" min="0" max="0" value="0" class="range-input">
+                    <button type="button" id="load-btn" class="btn-primary">Load Day</button>
+                </section>
 
-            <div class="metrics glass-panel sub-panel">
-                <h3>Depth Analysis</h3>
-                <div class="metric">
-                    <span>True Mean Temp:</span>
-                    <strong id="true-mean">-</strong>
-                </div>
-                <div class="metric">
-                    <span>Pred Mean Temp:</span>
-                    <strong id="pred-mean">-</strong>
-                </div>
-                <div class="metric">
-                    <span>Absolute Error:</span>
-                    <strong id="abs-error" class="highlight">-</strong>
-                </div>
-            </div>
-            
-            <div class="loading-overlay" id="loading">
-                <div class="spinner"></div>
-                <p>Loading Ocean Physics...</p>
-            </div>
-        </aside>
+                <section class="panel-section">
+                    <div class="section-header">
+                        <h2>Depth Level</h2>
+                        <span id="depth-val" class="mono value-tag">0 m</span>
+                    </div>
+                    <input type="range" id="depth-slider" min="0" max="14" value="0" class="range-input" disabled>
+                    <div id="depth-grid" class="depth-grid"></div>
+                </section>
 
-        <!-- Main Workspace -->
-        <main class="workspace">
-            <div class="maps-container">
-                <div class="map-card glass-panel">
-                    <h2>Ground Truth (GLORYS)</h2>
-                    <div id="true-map" class="plot-area"></div>
+                <section class="panel-section">
+                    <div class="section-header">
+                        <h2>Slice Validation</h2>
+                        <span class="mono muted-tag">Ocean Pixels</span>
+                    </div>
+                    <div class="metrics-grid">
+                        <div class="metric-cell" title="1 - (Slice RMSE / 30 C range)">
+                            <span class="metric-label">Slice Accuracy</span>
+                            <strong id="m-acc" class="metric-value mono acc-value">--</strong>
+                        </div>
+                        <div class="metric-cell" title="1 - (3D Column RMSE / 30 C range)">
+                            <span class="metric-label">3D Day Accuracy</span>
+                            <strong id="m-day-acc" class="metric-value mono acc-value">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">RMSE</span>
+                            <strong id="m-rmse" class="metric-value mono">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">MAE</span>
+                            <strong id="m-mae" class="metric-value mono">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">Mean Bias</span>
+                            <strong id="m-bias" class="metric-value mono">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">Pearson r</span>
+                            <strong id="m-corr" class="metric-value mono">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">True Mean</span>
+                            <strong id="true-mean" class="metric-value mono">--</strong>
+                        </div>
+                        <div class="metric-cell">
+                            <span class="metric-label">Pred Mean</span>
+                            <strong id="pred-mean" class="metric-value mono">--</strong>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel-section panel-footer">
+                    <button type="button" id="export-btn" class="btn-secondary" disabled>Export Slice CSV</button>
+                </section>
+            </aside>
+
+            <main class="grid-stage">
+                <div class="loading-bar" id="loading">
+                    <span class="loading-spinner"></span>
+                    <span>Loading day tensor...</span>
                 </div>
-                <div class="map-card glass-panel">
-                    <h2>OceanEmbed AI</h2>
-                    <div id="pred-map" class="plot-area"></div>
-                </div>
-                <div class="map-card glass-panel error-card">
-                    <h2>Error Delta</h2>
-                    <div id="error-map" class="plot-area"></div>
-                </div>
-            </div>
-        </main>
+
+                <article class="chart-card">
+                    <div class="card-header">
+                        <h3>Ground Truth (GLORYS12V1)</h3>
+                        <span class="card-meta mono">Target (deg C)</span>
+                    </div>
+                    <div id="true-map" class="plot-box"></div>
+                </article>
+
+                <article class="chart-card">
+                    <div class="card-header">
+                        <h3>OceanEmbed Prediction</h3>
+                        <span class="card-meta mono">U-Net CNN (deg C)</span>
+                    </div>
+                    <div id="pred-map" class="plot-box"></div>
+                </article>
+
+                <article class="chart-card">
+                    <div class="card-header">
+                        <h3>Error Delta (Pred - True)</h3>
+                        <span class="card-meta mono">Diverging (deg C)</span>
+                    </div>
+                    <div id="error-map" class="plot-box"></div>
+                </article>
+
+                <article class="chart-card">
+                    <div class="card-header">
+                        <h3>Vertical Profile (0 - 1000 m)</h3>
+                        <div class="card-actions">
+                            <span id="probe-label" class="card-meta mono">Basin Mean (Click map to probe)</span>
+                            <button type="button" id="reset-probe-btn" class="btn-ghost" hidden>Reset</button>
+                        </div>
+                    </div>
+                    <div id="profile-chart" class="plot-box"></div>
+                </article>
+            </main>
+        </div>
     </div>
 
     <script src="/static/app.js"></script>

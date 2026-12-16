@@ -17,7 +17,7 @@ def load_config(config_path="config.yaml"):
     with open(config_path, 'r') as file:
         return yaml.safe_load(file)
 
-def download_copernicus_dataset(dataset_id, output_dir, config, start_date, end_date):
+def download_copernicus_dataset(dataset_id, output_dir, config, start_date, end_date, variables=None, min_depth=None, max_depth=None):
     """
     Downloads a subset of a Copernicus Marine dataset based on spatial and temporal bounds.
     Requires COPERNICUS_MARINE_SERVICE_USERNAME and COPERNICUS_MARINE_SERVICE_PASSWORD in environment.
@@ -32,7 +32,7 @@ def download_copernicus_dataset(dataset_id, output_dir, config, start_date, end_
         return
         
     # We use copernicusmarine.subset to only download our bounding box and time range
-    copernicusmarine.subset(
+    subset_kwargs = dict(
         dataset_id=dataset_id,
         output_directory=output_dir,
         output_filename=output_filename,
@@ -44,6 +44,14 @@ def download_copernicus_dataset(dataset_id, output_dir, config, start_date, end_
         maximum_latitude=config['region']['lat_max'],
         overwrite=False
     )
+    if variables:
+        subset_kwargs["variables"] = variables
+    if min_depth is not None:
+        subset_kwargs["minimum_depth"] = min_depth
+    if max_depth is not None:
+        subset_kwargs["maximum_depth"] = max_depth
+
+    copernicusmarine.subset(**subset_kwargs)
 
 def download_podaac_dataset(short_name, output_dir, config, start_date, end_date):
     """
@@ -92,13 +100,29 @@ def main():
     
     # --- Copernicus Marine Datasets ---
     # 1. Target Subsurface Temperature: GLORYS Reanalysis (moi-00021)
-    download_copernicus_dataset("cmems_mod_glo_phy_my_0.083deg_P1D-m", raw_dir, config, start_date, end_date)
+    download_copernicus_dataset(
+        "cmems_mod_glo_phy_my_0.083deg_P1D-m",
+        raw_dir,
+        config,
+        start_date,
+        end_date,
+        variables=["thetao"],
+        min_depth=0,
+        max_depth=1300
+    )
     
     # 2. SST: OSTIA (moi-00168)
-    download_copernicus_dataset("METOFFICE-GLO-SST-L4-REP-OBS-SST", raw_dir, config, start_date, end_date)
+    download_copernicus_dataset(
+        "METOFFICE-GLO-SST-L4-REP-OBS-SST",
+        raw_dir,
+        config,
+        start_date,
+        end_date,
+        variables=["analysed_sst"]
+    )
     
     # 3. SSS: SMOS/SMAP (moi-00051)
-    download_copernicus_dataset("cmems_obs-mob_glo_phy-sss_my_multi_P1D", raw_dir, config, start_date, end_date)
+    download_copernicus_dataset("cmems_obs-mob_glo_phy-sss_my_multi_P1D-m", raw_dir, config, start_date, end_date)
     
     # 4. SSH: DUACS (moi-00148)
     download_copernicus_dataset("cmems_obs-sl_glo_phy-ssh_my_allsat-l4-duacs-0.125deg_P1D", raw_dir, config, start_date, end_date)

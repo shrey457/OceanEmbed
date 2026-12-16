@@ -69,8 +69,8 @@ def preprocess_data():
         'sst': {'glob': 'METOFFICE-GLO-SST*.nc', 'vars': ['sst', 'analysed_sst', 'thetao']},
         'sss': {'glob': 'cmems_obs-mob*.nc', 'vars': ['sss', 'sos', 'so']},
         'ssh': {'glob': 'cmems_obs-sl*.nc', 'vars': ['ssh', 'sla', 'adt', 'zos']},
-        'u_curr': {'glob': 'OSCAR*.nc', 'vars': ['u_curr', 'uo', 'u', 'u_current']},
-        'v_curr': {'glob': 'OSCAR*.nc', 'vars': ['v_curr', 'vo', 'v', 'v_current']},
+        'u_curr': {'glob': '*[Oo][Ss][Cc][Aa][Rr]*.nc', 'vars': ['u_curr', 'uo', 'u', 'u_current']},
+        'v_curr': {'glob': '*[Oo][Ss][Cc][Aa][Rr]*.nc', 'vars': ['v_curr', 'vo', 'v', 'v_current']},
         'u_wind': {'glob': 'CCMP*.nc', 'vars': ['u_wind', 'uwnd', 'eastward_wind']},
         'v_wind': {'glob': 'CCMP*.nc', 'vars': ['v_wind', 'vwnd', 'northward_wind']}
     }

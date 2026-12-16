@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 import torch
 import yaml
 import os
@@ -14,6 +15,7 @@ from src.models.ocean_embed_cnn import OceanEmbedCNN
 from src.data.dataset import OceanDataset
 
 app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
@@ -105,7 +107,7 @@ def predict(day_idx: int):
     
     # Convert nan to None for JSON Plotly rendering
     def clean_array(arr):
-        return np.where(np.isnan(arr), None, arr).tolist()
+        return np.where(np.isnan(arr), None, np.round(arr, 4)).tolist()
         
     return {
         "true": clean_array(targets),
