@@ -29,27 +29,44 @@ const mPred = document.getElementById('pred-mean');
 let globalConfig = null;
 let currentData = null;
 let loadedDayIdx = 0;
+let pendingDayIdx = null;
 let dayColumnAcc = null;
 let probedPoint = null; // { latIdx, lonIdx, lat, lon }
 let clickListenersBound = false;
+let activeLoadId = 0;
+
+function findNearestIndex(arr, value, tol = 1e-6) {
+    const exact = arr.indexOf(value);
+    if (exact >= 0) return exact;
+    let bestIdx = -1;
+    let bestDiff = tol;
+    for (let i = 0; i < arr.length; i++) {
+        const diff = Math.abs(arr[i] - value);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
+}
 
 function makeMapLayout() {
     return {
-        paper_bgcolor: '#11161d',
-        plot_bgcolor: '#0b0f14',
+        paper_bgcolor: '#0e0e0e',
+        plot_bgcolor: '#070707',
         margin: { t: 10, r: 58, b: 38, l: 48 },
-        font: { family: 'Inter, sans-serif', size: 11, color: '#8b949e' },
+        font: { family: 'Inter, sans-serif', size: 11, color: '#8c8c8c' },
         xaxis: {
             title: { text: 'Longitude (deg E)', standoff: 6 },
-            gridcolor: '#1e2631',
-            linecolor: '#2d3748',
+            gridcolor: '#1f1f1f',
+            linecolor: '#2e2e2e',
             zeroline: false,
             tickfont: { family: 'JetBrains Mono, monospace', size: 10 }
         },
         yaxis: {
             title: { text: 'Latitude (deg N)', standoff: 6 },
-            gridcolor: '#1e2631',
-            linecolor: '#2d3748',
+            gridcolor: '#1f1f1f',
+            linecolor: '#2e2e2e',
             zeroline: false,
             tickfont: { family: 'JetBrains Mono, monospace', size: 10 }
         }
@@ -114,20 +131,22 @@ function ddmmyyyyToDayIndex(str) {
     return Math.max(0, Math.min(maxIdx, diff));
 }
 
-function updateTemporalUI(dayIdx) {
+function updateTemporalUI(dayIdx, commitHeader = false) {
     const isoStr = dayIndexToISODate(dayIdx);
     const inNumeric = dayIndexToIndianNumeric(dayIdx);
     const inLong = dayIndexToIndianLong(dayIdx);
     const total = globalConfig ? globalConfig.num_days : '--';
     dayVal.textContent = `Day ${dayIdx + 1} / ${total}`;
     dateDisplay.textContent = inLong;
-    headerDate.textContent = inNumeric;
     dateText.value = inNumeric;
     datePicker.value = isoStr;
 
-    const inTest = isTestSplit(dayIdx);
-    splitBadge.textContent = inTest ? 'UNSEEN TEST' : 'TRAIN SPLIT';
-    splitBadge.className = `badge ${inTest ? 'test' : 'train'}`;
+    if (commitHeader) {
+        headerDate.textContent = inNumeric;
+        const inTest = isTestSplit(dayIdx);
+        splitBadge.textContent = inTest ? 'UNSEEN TEST' : 'TRAIN SPLIT';
+        splitBadge.className = `badge ${inTest ? 'test' : 'train'}`;
+    }
 }
 
 function buildDepthButtons(depths) {
@@ -157,6 +176,7 @@ function setActiveDepthButton(depthIdx) {
 
 async function fetchConfig() {
     const res = await fetch('/api/config');
+    if (!res.ok) throw new Error(`Config request failed (${res.status})`);
     globalConfig = await res.json();
 
     const maxIdx = Math.max(0, globalConfig.num_days - 1);
@@ -165,7 +185,7 @@ async function fetchConfig() {
     datePicker.max = dayIndexToISODate(maxIdx);
     depthSlider.max = Math.max(0, globalConfig.depths.length - 1);
     buildDepthButtons(globalConfig.depths);
-    updateTemporalUI(0);
+    updateTemporalUI(0, true);
 }
 
 function rmseToAccuracyPct(rmse) {
@@ -196,26 +216,57 @@ function computeDayColumnAccuracy(data) {
 
 async function loadDayData(dayIdx) {
     const idx = parseInt(dayIdx, 10);
+    const loadId = ++activeLoadId;
+    pendingDayIdx = idx;
+    loadingBar.textContent = 'Loading day tensor...';
+    loadingBar.setAttribute('aria-busy', 'true');
     loadingBar.classList.add('active');
     loadBtn.disabled = true;
+    loadBtn.setAttribute('aria-busy', 'true');
     try {
         const res = await fetch(`/api/predict/${idx}`);
-        currentData = await res.json();
+        if (!res.ok) throw new Error(`Prediction request failed (${res.status})`);
+        const payload = await res.json();
+        if (payload.error) throw new Error(payload.error);
+        if (loadId !== activeLoadId) return;
+
+        currentData = payload;
         loadedDayIdx = idx;
         dayColumnAcc = computeDayColumnAccuracy(currentData);
         depthSlider.disabled = false;
         exportBtn.disabled = false;
-        updateTemporalUI(idx);
+        updateTemporalUI(idx, true);
         renderDepth(parseInt(depthSlider.value, 10));
     } catch (err) {
+        if (loadId !== activeLoadId) return;
         console.error('Failed to load prediction:', err);
+        loadingBar.removeAttribute('aria-busy');
+        loadingBar.textContent = `Load failed: ${err.message}`;
+        setTimeout(() => {
+            if (loadId === activeLoadId && !loadingBar.hasAttribute('aria-busy')) {
+                loadingBar.classList.remove('active');
+            }
+        }, 3500);
+        return;
     } finally {
+        if (loadId === activeLoadId) {
+            pendingDayIdx = null;
+            loadBtn.disabled = false;
+            loadBtn.removeAttribute('aria-busy');
+        }
+    }
+    if (loadId === activeLoadId) {
         loadingBar.classList.remove('active');
-        loadBtn.disabled = false;
     }
 }
 
 function computeSliceStats(true2D, pred2D) {
+    if (!true2D || !true2D.length || !true2D[0].length) {
+        return {
+            err2D: [], trueMean: 0, predMean: 0, mae: 0, rmse: 0, bias: 0, corr: 0,
+            tMin: 0, tMax: 30, errLimit: 2
+        };
+    }
     const rows = true2D.length;
     const cols = true2D[0].length;
     const err2D = new Array(rows);
@@ -366,7 +417,7 @@ function renderProfileChart(currentDepthIdx) {
             name: 'GLORYS True',
             type: 'scatter',
             mode: 'lines+markers',
-            line: { color: '#e6edf3', width: 2 },
+            line: { color: '#e5e5e5', width: 2 },
             marker: { size: 5 }
         },
         {
@@ -375,35 +426,35 @@ function renderProfileChart(currentDepthIdx) {
             name: 'OceanEmbed AI',
             type: 'scatter',
             mode: 'lines+markers',
-            line: { color: '#2f81f7', width: 2, dash: 'dot' },
+            line: { color: '#f0a500', width: 2, dash: 'dot' },
             marker: { size: 5 }
         }
     ];
 
     const activeDepth = depths[currentDepthIdx];
     const profileLayout = {
-        paper_bgcolor: '#11161d',
-        plot_bgcolor: '#0b0f14',
+        paper_bgcolor: '#0e0e0e',
+        plot_bgcolor: '#070707',
         margin: { t: 14, r: 20, b: 40, l: 56 },
-        font: { family: 'Inter, sans-serif', size: 11, color: '#8b949e' },
+        font: { family: 'Inter, sans-serif', size: 11, color: '#8c8c8c' },
         legend: {
             x: 0.98, y: 0.04, xanchor: 'right', yanchor: 'bottom',
-            bgcolor: 'rgba(17, 22, 29, 0.85)',
-            bordercolor: '#1e2631',
+            bgcolor: 'rgba(14, 14, 14, 0.9)',
+            bordercolor: '#262626',
             borderwidth: 1
         },
         xaxis: {
             title: { text: 'Temperature (deg C)', standoff: 6 },
-            gridcolor: '#1e2631',
-            linecolor: '#2d3748',
+            gridcolor: '#1f1f1f',
+            linecolor: '#2e2e2e',
             zeroline: false,
             tickfont: { family: 'JetBrains Mono, monospace', size: 10 }
         },
         yaxis: {
             title: { text: 'Depth (m)', standoff: 6 },
             autorange: 'reversed',
-            gridcolor: '#1e2631',
-            linecolor: '#2d3748',
+            gridcolor: '#1f1f1f',
+            linecolor: '#2e2e2e',
             zeroline: false,
             tickfont: { family: 'JetBrains Mono, monospace', size: 10 }
         },
@@ -412,7 +463,7 @@ function renderProfileChart(currentDepthIdx) {
             xref: 'paper',
             x0: 0, x1: 1,
             y0: activeDepth, y1: activeDepth,
-            line: { color: '#6e7681', width: 1, dash: 'dash' }
+            line: { color: '#525252', width: 1, dash: 'dash' }
         }]
     };
 
@@ -428,8 +479,8 @@ function bindMapClickHandlers() {
         el.on('plotly_click', (evt) => {
             if (!evt || !evt.points || !evt.points.length || !currentData) return;
             const pt = evt.points[0];
-            const lonIdx = globalConfig.lons.indexOf(pt.x);
-            const latIdx = globalConfig.lats.indexOf(pt.y);
+            const lonIdx = findNearestIndex(globalConfig.lons, pt.x);
+            const latIdx = findNearestIndex(globalConfig.lats, pt.y);
             if (lonIdx < 0 || latIdx < 0) return;
 
             const depthIdx = parseInt(depthSlider.value, 10);
@@ -464,8 +515,8 @@ function renderDepth(depthIdx) {
     const colorbarCommon = {
         thickness: 12,
         len: 0.9,
-        tickfont: { family: 'JetBrains Mono, monospace', size: 10, color: '#8b949e' },
-        title: { text: 'C', side: 'top', font: { size: 10, color: '#8b949e' } }
+        tickfont: { family: 'JetBrains Mono, monospace', size: 10, color: '#8c8c8c' },
+        title: { text: 'C', side: 'top', font: { size: 10, color: '#8c8c8c' } }
     };
 
     const traceTrue = {
@@ -508,7 +559,7 @@ function renderDepth(depthIdx) {
         zmax: stats.errLimit,
         hoverongaps: false,
         hovertemplate: 'Lat %{y:.2f}N, Lon %{x:.2f}E<br>Delta: %{z:+.3f} C<extra></extra>',
-        colorbar: { ...colorbarCommon, title: { text: 'dC', side: 'top', font: { size: 10, color: '#8b949e' } } }
+        colorbar: { ...colorbarCommon, title: { text: 'dC', side: 'top', font: { size: 10, color: '#8c8c8c' } } }
     };
 
     const probe = buildProbeTrace();
@@ -563,7 +614,8 @@ loadBtn.addEventListener('click', () => {
     loadDayData(daySlider.value);
 });
 
-calendarBtn.addEventListener('click', () => {
+calendarBtn.addEventListener('click', (e) => {
+    if (e.target === datePicker) return;
     try { datePicker.showPicker(); } catch (_) { datePicker.focus(); }
 });
 
@@ -572,7 +624,7 @@ datePicker.addEventListener('change', (e) => {
     const targetDay = isoDateToDayIndex(e.target.value);
     daySlider.value = targetDay;
     updateTemporalUI(targetDay);
-    loadDayData(targetDay);
+    if (targetDay !== loadedDayIdx && targetDay !== pendingDayIdx) loadDayData(targetDay);
 });
 
 function applyTypedIndianDate() {
@@ -583,13 +635,14 @@ function applyTypedIndianDate() {
     }
     daySlider.value = idx;
     updateTemporalUI(idx);
-    loadDayData(idx);
+    if (idx !== loadedDayIdx && idx !== pendingDayIdx) loadDayData(idx);
 }
 
 dateText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
         e.preventDefault();
         applyTypedIndianDate();
+        dateText.blur();
     }
 });
 
@@ -603,4 +656,11 @@ resetProbeBtn.addEventListener('click', () => {
 exportBtn.addEventListener('click', exportCurrentSliceCSV);
 
 // Initialize
-fetchConfig().then(() => loadDayData(0));
+fetchConfig()
+    .then(() => loadDayData(0))
+    .catch((err) => {
+        console.error('Failed to initialize OceanEmbed:', err);
+        loadingBar.removeAttribute('aria-busy');
+        loadingBar.textContent = `Init failed: ${err.message}`;
+        loadingBar.classList.add('active');
+    });
